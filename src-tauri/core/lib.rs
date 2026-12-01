@@ -116,6 +116,23 @@ fn get_app_version(app: tauri::AppHandle) -> String {
 }
 
 #[tauri::command]
+fn get_platform_version() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let version = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion();
+        let mut number = format!("{}.{}", version.majorVersion, version.minorVersion);
+        if version.patchVersion != 0 {
+            number.push_str(&format!(".{}", version.patchVersion));
+        }
+        Some(number)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+#[tauri::command]
 async fn media_audio_probe(
     app: tauri::AppHandle,
     url: String,
@@ -1686,6 +1703,7 @@ pub fn run() {
             media_audio_read,
             media_audio_stop,
             get_app_version,
+            get_platform_version,
             app_installation_info,
             app_check_update,
             app_install_update,

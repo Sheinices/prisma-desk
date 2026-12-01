@@ -27,6 +27,7 @@ const APP_COMMANDS: &[&str] = &[
     "media_audio_read",
     "media_audio_stop",
     "get_app_version",
+    "get_platform_version",
     "app_installation_info",
     "app_check_update",
     "app_install_update",

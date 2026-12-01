@@ -4,8 +4,9 @@ version = 4
 
 [[package]]
 name = "Prisma"
-version = "1.3.1"
+version = "1.3.2"
 dependencies = [
+ "objc2-foundation",
  "reqwest",
  "rfd",
  "rustls",

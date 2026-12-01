@@ -30,6 +30,7 @@
     "opener:default",
     "updater:default",
     "allow-get-app-version",
+    "allow-get-platform-version",
     "allow-app-installation-info",
     "allow-app-check-update",
     "allow-app-install-update",

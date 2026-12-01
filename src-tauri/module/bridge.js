@@ -168,6 +168,7 @@
     toggleFullscreen: () => invoke("toggle_fullscreen"),
     loadUrl: (url) => invoke("load_url", { url }),
     getAppVersion: () => invoke("get_app_version"),
+    getPlatformVersion: () => invoke("get_platform_version"),
 
     appUpdater: {
       info: () =>

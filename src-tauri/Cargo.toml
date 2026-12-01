@@ -1,6 +1,6 @@
 [package]
 name = "Prisma"
-version = "1.3.1"
+version = "1.3.2"
 description = "Prisma Desktop"
 authors = ["you"]
 edition = "2021"
@@ -34,6 +34,9 @@ reqwest = { version = "0.13", default-features = false, features = ["blocking", 
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "logging", "std", "tls12"] }
 rfd = "0.18"
 tiny_http = "0.12"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSProcessInfo"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
