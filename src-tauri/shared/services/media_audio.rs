@@ -43,7 +43,8 @@ pub fn validate_url(url: &str) -> Result<(), String> {
 }
 
 pub fn executable(resource_dir: &Path, name: &str) -> Result<PathBuf, String> {
-    let filename = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let filename = format!("{name}{suffix}");
     let bundled = resource_dir.join("media-tools").join(&filename);
     if bundled.is_file() {
         return Ok(bundled);
@@ -54,20 +55,23 @@ pub fn executable(resource_dir: &Path, name: &str) -> Result<PathBuf, String> {
             if sidecar.is_file() {
                 return Ok(sidecar);
             }
-            // cargo test binaries live in target/.../deps, one level below the
-            // sidecars copied by tauri-build.
-            #[cfg(test)]
-            if let Some(parent) = dir.parent() {
-                let sidecar = parent.join(format!("prisma-{filename}"));
-                if sidecar.is_file() {
-                    return Ok(sidecar);
-                }
-            }
         }
     }
-    // Local development can use tools on PATH. Release builds use the pinned
-    // tools included in resources, including in the portable archive.
-    #[cfg(debug_assertions)]
+
+    // prepare:media writes these files independently of Cargo's test layout.
+    #[cfg(test)]
+    {
+        let target = env!("TAURI_ENV_TARGET_TRIPLE");
+        let prepared = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("binaries")
+            .join(format!("prisma-{name}-{target}{suffix}"));
+        if prepared.is_file() {
+            return Ok(prepared);
+        }
+    }
+
+    // Only interactive development falls back to system tools.
+    #[cfg(all(debug_assertions, not(test)))]
     if let Ok(path) = which::which(&filename) {
         return Ok(path);
     }

@@ -11,7 +11,7 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -184,18 +184,18 @@ impl Inner {
     }
 
     /// Храним дескриптор до подтверждения от ОС, что процесс завершился.
-    fn stop_process(&mut self) -> std::io::Result<bool> {
+    fn stop_process(&mut self) -> std::io::Result<Option<ExitStatus>> {
         self.refresh();
         let Some(child) = self.process.as_mut() else {
             self.status = Status::Stopped;
-            return Ok(false);
+            return Ok(None);
         };
 
         child.kill()?;
-        child.wait()?;
+        let exit_status = child.wait()?;
         self.process = None;
         self.status = Status::Stopped;
-        Ok(true)
+        Ok(Some(exit_status))
     }
 }
 
@@ -204,12 +204,12 @@ impl TorrServerManager {
         Self::default()
     }
 
-    pub fn shutdown(&self) -> std::io::Result<()> {
+    pub fn shutdown(&self) -> std::io::Result<Option<ExitStatus>> {
         // Фоновый start или update может ещё готовить запуск. Этот же мьютекс
         // защищает spawn и регистрацию дочернего процесса.
         let mut inner = self.inner();
         inner.shutting_down = true;
-        inner.stop_process().map(|_| ())
+        inner.stop_process()
     }
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -623,11 +623,11 @@ impl TorrServerManager {
     fn stop_inner(&self, app: &AppHandle) -> Value {
         let result = self.inner().stop_process();
         match result {
-            Ok(true) => {
+            Ok(Some(_)) => {
                 emit_torr_output(app, "status", json!({ "message": "stopped" }));
                 json!({ "success": true, "message": "TorrServer остановлен" })
             }
-            Ok(false) => json!({ "success": false, "message": "TorrServer не запущен" }),
+            Ok(None) => json!({ "success": false, "message": "TorrServer не запущен" }),
             Err(err) => {
                 self.inner().status = Status::Error;
                 json!({ "success": false, "message": format!("Ошибка остановки процесса: {err}") })
@@ -896,8 +896,7 @@ mod tests {
 
     #[test]
     fn shutdown_reaps_the_child_during_start_and_prevents_another_spawn() {
-        // Оба процесса ждут ввода. Родитель удерживает канал открытым до
-        // проверки, чтобы дочерний процесс не завершился самостоятельно.
+        // Дочерний процесс ждёт ввода, пока менеджер не вызовет shutdown.
         #[cfg(windows)]
         let mut command = {
             let mut command = Command::new("cmd.exe");
@@ -910,18 +909,16 @@ mod tests {
 
         let manager = TorrServerManager::new();
         let _starting = manager.acquire_busy("start").unwrap();
-        let mut stdin = {
+        {
             let mut inner = manager.inner();
             let child = inner.spawn(&mut command).unwrap();
             assert!(child.try_wait().unwrap().is_none());
-            child.stdin.take().unwrap()
-        };
+        }
 
-        manager.shutdown().unwrap();
-        assert!(stdin.write_all(b"still running?\n").is_err());
+        assert!(manager.shutdown().unwrap().is_some());
         assert!(manager.inner().process.is_none());
         assert!(manager.inner().spawn(&mut command).is_err());
-        manager.shutdown().unwrap();
+        assert!(manager.shutdown().unwrap().is_none());
     }
 
     #[test]
