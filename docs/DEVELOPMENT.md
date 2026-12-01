@@ -6,7 +6,7 @@
 
 ## Подготовка
 
-Нужны Node.js 20+, npm, Rust с Cargo и системные зависимости Tauri
+Нужны Node.js 20+, npm, Rust с Cargo, curl и системные зависимости Tauri
 для выбранной платформы. См. [требования Tauri](https://tauri.app/start/prerequisites/).
 
 ```sh
@@ -17,7 +17,13 @@ npm run dev
 Перед `tauri dev` и `tauri build` автоматически подготавливаются FFmpeg и FFprobe.
 Версия и SHA-256 закреплены в [build/media-tools.json](../build/media-tools.json).
 Поддерживаются Windows x64, Linux x64 и macOS x64/ARM64.
-Первая подготовка требует доступа к GitHub для загрузки инструментов.
+На macOS первая подготовка скачивает исходники FFmpeg и x264, сверяет
+SHA-256 и собирает оба инструмента с macOS SDK. Установите Xcode Command
+Line Tools и `pkg-config` (`brew install pkgconf`). Для цели Intel также
+нужен NASM (`brew install nasm`), в том числе при сборке на Apple Silicon.
+Кэш находится в `src-tauri/target/media-tools`. Новая версия исходников,
+рецепта сборки, SDK или компилятора вызывает пересборку. Для Windows
+и Linux используются готовые архивы с проверкой SHA-256.
 
 ## Структура проекта
 

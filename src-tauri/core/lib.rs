@@ -456,21 +456,7 @@ fn toggle_fullscreen(
 }
 
 #[tauri::command]
-fn close_app(
-    app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
-    state: tauri::State<'_, AppState>,
-) -> Result<(), String> {
-    state.media_audio.stop(None);
-    state.media_video.stop(None);
-    state.media_subtitles.stop(None);
-    let _ = state.torrserver.stop(&app);
-
-    {
-        let mut proxy = state.proxy.lock().expect("proxy poisoned");
-        proxy.stop();
-    }
-
+fn close_app(window: tauri::WebviewWindow) -> Result<(), String> {
     window
         .close()
         .map_err(|e| format!("failed to close window: {e}"))
@@ -1742,16 +1728,18 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
-            // Cmd+Q на macOS и закрытие окна крестиком не проходят через команду
-            // close_app, поэтому здесь досылаем отложенную запись окна и гасим
-            // дочерний TorrServer с прокси: иначе сервер оставался сиротой.
-            if let RunEvent::ExitRequested { .. } = event {
-                let state = app.state::<AppState>();
+            // Нативный выход macOS может прислать Exit без ExitRequested.
+            if let RunEvent::Exit = event {
+                let Some(state) = app.try_state::<AppState>() else {
+                    return;
+                };
+                if let Err(err) = state.torrserver.shutdown() {
+                    eprintln!("Не удалось завершить TorrServer при выходе: {err}");
+                }
                 flush_window_state(&state);
                 state.media_audio.stop(None);
                 state.media_video.stop(None);
                 state.media_subtitles.stop(None);
-                let _ = state.torrserver.stop(app);
                 state.proxy.lock().expect("proxy poisoned").stop();
             }
         });

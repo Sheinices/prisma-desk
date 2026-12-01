@@ -31,11 +31,9 @@ const START_PROBE_DELAY: Duration = Duration::from_secs(2);
 
 /// Менеджер встроенного TorrServer.
 ///
-/// Долгие операции (скачивание, запуск с проверочной паузой, остановка)
-/// не держат мьютекс состояния: они лишь помечают менеджер занятым через
-/// `busy`, а состояние захватывают короткими отрезками. Поэтому `status`
-/// отвечает мгновенно даже во время установки, а две долгие операции
-/// не могут пойти одновременно.
+/// `busy` разрешает только одну пользовательскую операцию за раз. Во время
+/// загрузки и стартовой паузы состояние доступно для запросов и выхода.
+/// Запуск и завершение принадлежащего приложению процесса защищает `inner`.
 #[derive(Debug, Default)]
 pub struct TorrServerManager {
     inner: Mutex<Inner>,
@@ -46,6 +44,7 @@ pub struct TorrServerManager {
 #[derive(Debug, Default)]
 struct Inner {
     process: Option<Child>,
+    shutting_down: bool,
     status: Status,
     current_version: Option<String>,
     executable_path: Option<PathBuf>,
@@ -165,16 +164,52 @@ impl Inner {
                 }
             }
             Err(_) => {
-                self.process = None;
                 self.status = Status::Error;
             }
         }
+    }
+
+    fn spawn(&mut self, command: &mut Command) -> Result<&mut Child, String> {
+        if self.shutting_down {
+            return Err("Приложение завершает работу".into());
+        }
+
+        let child = command.spawn().map_err(|err| {
+            self.status = Status::Error;
+            format!("Не удалось запустить TorrServer: {err}")
+        })?;
+
+        self.status = Status::Starting;
+        Ok(self.process.insert(child))
+    }
+
+    /// Храним дескриптор до подтверждения от ОС, что процесс завершился.
+    fn stop_process(&mut self) -> std::io::Result<bool> {
+        self.refresh();
+        let Some(child) = self.process.as_mut() else {
+            self.status = Status::Stopped;
+            return Ok(false);
+        };
+
+        child.kill()?;
+        child.wait()?;
+        self.process = None;
+        self.status = Status::Stopped;
+        Ok(true)
     }
 }
 
 impl TorrServerManager {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn shutdown(&self) -> std::io::Result<()> {
+        // Фоновый start или update может ещё готовить запуск. Этот же мьютекс
+        // защищает spawn и регистрацию дочернего процесса.
+        let mut inner = self.inner();
+        inner.shutting_down = true;
+        inner.stop_process().map(|_| ())
     }
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
@@ -428,6 +463,9 @@ impl TorrServerManager {
     fn start_inner(&self, app: &AppHandle, store: &Store, args: Vec<String>) -> Value {
         {
             let mut inner = self.inner();
+            if inner.shutting_down {
+                return json!({ "success": false, "message": "Приложение завершает работу" });
+            }
             inner.refresh();
             if inner.process.is_some() {
                 return json!({ "success": false, "message": "TorrServer уже запущен" });
@@ -501,17 +539,16 @@ impl TorrServerManager {
             .env("HOME", &info.save_dir)
             .env("USERPROFILE", &info.save_dir);
 
-        self.inner().status = Status::Starting;
-
-        let mut child = match command.spawn() {
-            Ok(c) => c,
-            Err(err) => {
-                self.inner().status = Status::Error;
-                return json!({ "success": false, "message": format!("Не удалось запустить TorrServer: {err}") });
-            }
+        let (pid, stdout, stderr) = {
+            let mut inner = self.inner();
+            let child = match inner.spawn(&mut command) {
+                Ok(child) => child,
+                Err(message) => return json!({ "success": false, "message": message }),
+            };
+            (child.id(), child.stdout.take(), child.stderr.take())
         };
 
-        if let Some(stdout) = child.stdout.take() {
+        if let Some(stdout) = stdout {
             let app_clone = app.clone();
             thread::spawn(move || {
                 let reader = BufReader::new(stdout);
@@ -521,7 +558,7 @@ impl TorrServerManager {
             });
         }
 
-        if let Some(stderr) = child.stderr.take() {
+        if let Some(stderr) = stderr {
             let app_clone = app.clone();
             thread::spawn(move || {
                 let reader = BufReader::new(stderr);
@@ -531,13 +568,12 @@ impl TorrServerManager {
             });
         }
 
-        // Процесс уже виден в статусе как "starting", пока идёт проверочная пауза.
-        let pid = child.id();
-        self.inner().process = Some(child);
-
         thread::sleep(START_PROBE_DELAY);
 
         let mut inner = self.inner();
+        if inner.shutting_down {
+            return json!({ "success": false, "message": "Приложение завершает работу" });
+        }
         let Some(child) = inner.process.as_mut() else {
             // Кто-то успел убрать процесс (например, exit детектирован через refresh).
             inner.status = Status::Error;
@@ -578,7 +614,6 @@ impl TorrServerManager {
                 })
             }
             Err(err) => {
-                inner.process = None;
                 inner.status = Status::Error;
                 json!({ "success": false, "message": format!("Ошибка проверки процесса: {err}") })
             }
@@ -586,41 +621,18 @@ impl TorrServerManager {
     }
 
     fn stop_inner(&self, app: &AppHandle) -> Value {
-        // Забираем процесс из состояния и ждём его без мьютекса: пока busy-guard
-        // у нас, никто не запустит второй экземпляр, а статус остаётся доступным.
-        let child = {
-            let mut inner = self.inner();
-            inner.refresh();
-            inner.process.take()
-        };
-
-        let Some(mut child) = child else {
-            self.inner().status = Status::Stopped;
-            return json!({ "success": false, "message": "TorrServer не запущен" });
-        };
-
-        if child.kill().is_err() {
-            self.inner().process = Some(child);
-            return json!({ "success": false, "message": "Не удалось остановить TorrServer" });
-        }
-
-        for _ in 0..50 {
-            match child.try_wait() {
-                Ok(Some(_)) => {
-                    self.inner().status = Status::Stopped;
-                    emit_torr_output(app, "status", json!({ "message": "stopped" }));
-                    return json!({ "success": true, "message": "TorrServer остановлен" });
-                }
-                Ok(None) => thread::sleep(Duration::from_millis(100)),
-                Err(err) => {
-                    self.inner().status = Status::Error;
-                    return json!({ "success": false, "message": format!("Ошибка остановки процесса: {err}") });
-                }
+        let result = self.inner().stop_process();
+        match result {
+            Ok(true) => {
+                emit_torr_output(app, "status", json!({ "message": "stopped" }));
+                json!({ "success": true, "message": "TorrServer остановлен" })
+            }
+            Ok(false) => json!({ "success": false, "message": "TorrServer не запущен" }),
+            Err(err) => {
+                self.inner().status = Status::Error;
+                json!({ "success": false, "message": format!("Ошибка остановки процесса: {err}") })
             }
         }
-
-        self.inner().status = Status::Stopped;
-        json!({ "success": true, "message": "TorrServer остановлен (timeout wait)" })
     }
 
     fn download_inner(&self, app: &AppHandle, store: &Store, version: Option<String>) -> Value {
@@ -880,6 +892,36 @@ mod tests {
         drop(guard);
         assert_eq!(manager.current_busy(), None);
         assert!(manager.acquire_busy("start").is_ok());
+    }
+
+    #[test]
+    fn shutdown_reaps_the_child_during_start_and_prevents_another_spawn() {
+        // Оба процесса ждут ввода. Родитель удерживает канал открытым до
+        // проверки, чтобы дочерний процесс не завершился самостоятельно.
+        #[cfg(windows)]
+        let mut command = {
+            let mut command = Command::new("cmd.exe");
+            command.args(["/d", "/q", "/c", "set /p line="]);
+            command
+        };
+        #[cfg(not(windows))]
+        let mut command = Command::new("cat");
+        command.stdin(Stdio::piped()).stdout(Stdio::null());
+
+        let manager = TorrServerManager::new();
+        let _starting = manager.acquire_busy("start").unwrap();
+        let mut stdin = {
+            let mut inner = manager.inner();
+            let child = inner.spawn(&mut command).unwrap();
+            assert!(child.try_wait().unwrap().is_none());
+            child.stdin.take().unwrap()
+        };
+
+        manager.shutdown().unwrap();
+        assert!(stdin.write_all(b"still running?\n").is_err());
+        assert!(manager.inner().process.is_none());
+        assert!(manager.inner().spawn(&mut command).is_err());
+        manager.shutdown().unwrap();
     }
 
     #[test]

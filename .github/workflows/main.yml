@@ -30,14 +30,14 @@ env:
 
 jobs:
   macos-arm64:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
 
       - name: Setup Rust
@@ -72,7 +72,7 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "$app" "src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Prisma-arm64.zip"
 
       - name: Upload macOS ARM64 artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: prisma-macos-arm64
           path: |
@@ -80,15 +80,18 @@ jobs:
             src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
 
   macos-x64:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
+      - name: Install x86 assembler for FFmpeg
+        run: brew install nasm
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
 
       - name: Setup Rust
@@ -123,7 +126,7 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "$app" "src-tauri/target/x86_64-apple-darwin/release/bundle/macos/Prisma-x64.zip"
 
       - name: Upload macOS x64 artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: prisma-macos-x64
           path: |
@@ -158,12 +161,12 @@ jobs:
             gstreamer1.0-libav \
             gstreamer1.0-gl
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
 
       - name: Setup Rust
@@ -181,7 +184,7 @@ jobs:
         run: npm run tauri -- build --target x86_64-unknown-linux-gnu --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
       - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: prisma-linux-x64
           path: |
@@ -192,12 +195,12 @@ jobs:
   windows-x64:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
 
       - name: Setup Rust
@@ -235,7 +238,7 @@ jobs:
           Compress-Archive -Path "$portableDir/*" -DestinationPath "$releaseDir/bundle/nsis/Prisma-portable-x64.zip" -Force
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: prisma-windows-x64
           path: |

@@ -664,11 +664,14 @@ mod tests {
                 "-f",
                 "lavfi",
                 "-i",
-                "sine=frequency=440:sample_rate=48000:duration=6",
+                // FFmpeg 9 writes the 256-sample encoder delay into Matroska.
+                // At 32 kHz it is exactly 8 ms on the container clock, so the
+                // seek and continuous decode can be compared sample for sample.
+                "sine=frequency=440:sample_rate=32000:duration=6",
                 "-f",
                 "lavfi",
                 "-i",
-                "sine=frequency=880:sample_rate=48000:duration=6",
+                "sine=frequency=880:sample_rate=32000:duration=6",
                 "-i",
                 subtitles.to_str().unwrap(),
                 "-map",

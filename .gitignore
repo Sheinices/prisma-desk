@@ -7,3 +7,5 @@ scripts/make-windows-ico.py
 /src-tauri/resources/media-tools/*
 !/src-tauri/resources/media-tools/README.md
 /src-tauri/binaries/
+docs/dependency-audit-2026-12-01.md
+docs/assets/prisma-banner.png
