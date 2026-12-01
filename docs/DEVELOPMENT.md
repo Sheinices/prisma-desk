@@ -114,17 +114,21 @@ PRISMA_TEST_MKV=1 swift -module-cache-path /tmp/prisma-webkit-swift-cache script
 
 ## Версия и релизы
 
-Источник версии — `package.json`. Tauri читает версию из этого файла;
-`Cargo.toml` и `Cargo.lock` синхронизируются командой:
+Tauri читает версию из `package.json`. После изменения версии вручную
+обновите `package-lock.json`, `Cargo.toml` и `Cargo.lock` одной командой.
 
 ```sh
 npm run sync:version
 ```
 
-Команда `npm version patch` также запускает синхронизацию.
-Публикация тега `v*` запускает платформенные сборки и выпуск релиза.
+Команда `npm version patch` обновляет эти файлы и создаёт тег `v<версия>`.
+При публикации тега оба workflow сверяют его с версией приложения до начала сборки.
+При ручном запуске Release Update берёт имя тега из версии приложения.
 См. [main.yml](../.github/workflows/main.yml) и [updater.yml](../.github/workflows/updater.yml).
 Linux собирается в Ubuntu 22.04 для совместимости с glibc 2.35.
+Перед упаковкой Linux x64 скрипт `scripts/prepare-linux-gstreamer.sh` сверяет
+SHA-256 плагина GStreamer с закреплённым в Tauri CLI. Если загрузка с адреса
+релиза не прошла проверку, скрипт запрашивает тот же файл через GitHub Releases API.
 
 Для подписанных артефактов автообновления нужны
 `TAURI_SIGNING_PRIVATE_KEY` и `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.

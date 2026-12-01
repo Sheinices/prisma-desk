@@ -29,7 +29,11 @@ env:
 # раздел Автообновление.
 
 jobs:
+  version:
+    uses: ./.github/workflows/release-version.yml
+
   macos-arm64:
+    needs: version
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
@@ -80,6 +84,7 @@ jobs:
             src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
 
   macos-x64:
+    needs: version
     runs-on: macos-15
     timeout-minutes: 120
     steps:
@@ -138,6 +143,7 @@ jobs:
   # дистрибутивах AppImage не стартовал. GStreamer нужен для
   # bundleMediaFramework: AppImage везёт с собой кодеки для встроенного плеера.
   linux-x64:
+    needs: version
     runs-on: ubuntu-24.04
     container: ubuntu:22.04
     env:
@@ -193,6 +199,7 @@ jobs:
             src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/rpm/*.rpm
 
   windows-x64:
+    needs: version
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v7

@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: Check release version
+
+on:
+  workflow_call:
+    outputs:
+      tag:
+        description: Release tag for the checked application version
+        value: ${{ jobs.version.outputs.tag }}
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check manifests and release tag
+        id: check
+        run: |
+          node scripts/sync-version.mjs --check
+          node -p '"tag=v" + require("./package.json").version' >> "$GITHUB_OUTPUT"

@@ -24,7 +24,11 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
+  version:
+    uses: ./.github/workflows/release-version.yml
+
   publish:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -113,8 +117,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Prisma Desktop ${{ github.ref_name }}
+          tagName: ${{ needs.version.outputs.tag }}
+          releaseName: Prisma Desktop ${{ needs.version.outputs.tag }}
           releaseBody: |
             ## Какую сборку скачать
 
@@ -146,8 +150,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Prisma Desktop ${{ github.ref_name }}
+          tagName: ${{ needs.version.outputs.tag }}
+          releaseName: Prisma Desktop ${{ needs.version.outputs.tag }}
           releaseBody: |
             ## Какую сборку скачать
 
@@ -197,7 +201,7 @@ jobs:
         if: matrix.target == 'x86_64-pc-windows-msvc'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ needs.version.outputs.tag }}
           files: src-tauri/target/${{ matrix.target }}/release/bundle/nsis/Prisma-portable-x64.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

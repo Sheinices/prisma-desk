@@ -8,7 +8,7 @@
 
 // Единственный источник версии — package.json.
 // tauri.conf.json читает её сам ("version": "../package.json"),
-// а Cargo.toml/Cargo.lock подтягиваются этим скриптом:
+// а package-lock.json, Cargo.toml и Cargo.lock подтягиваются этим скриптом:
 //   npm run sync:version
 // Также запускается автоматически при `npm version <патч|минор|...>`.
 // С флагом --check ничего не пишет, а падает, если версии разъехались (для CI).
@@ -18,59 +18,66 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const pkgPath = path.join(root, "package.json");
-const cargoTomlPath = path.join(root, "src-tauri", "Cargo.toml");
-const cargoLockPath = path.join(root, "src-tauri", "Cargo.lock");
-
 const checkOnly = process.argv.includes("--check");
-const version = JSON.parse(fs.readFileSync(pkgPath, "utf8")).version;
+const { version } = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 
-if (!/^\d+\.\d+\.\d+/.test(version)) {
+if (typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(version)) {
   console.error(`package.json: некорректная версия "${version}"`);
   process.exit(1);
 }
 
-function update(file, pattern, replacement) {
-  if (!fs.existsSync(file)) return false;
-
-  const before = fs.readFileSync(file, "utf8");
-  const after = before.replace(pattern, replacement);
-
-  if (before === after) return false;
+function update(file, transform) {
+  const filePath = path.join(root, file);
+  const before = fs.readFileSync(filePath, "utf8");
+  const after = transform(before);
+  if (before === after) return;
 
   if (checkOnly) {
-    console.error(`${path.relative(root, file)}: версия не совпадает с package.json (${version})`);
+    console.error(`${file}: версия не совпадает с package.json (${version}). Запустите npm run sync:version`);
     process.exitCode = 1;
-    return true;
+    return;
   }
 
-  fs.writeFileSync(file, after);
-  console.log(`${path.relative(root, file)} → ${version}`);
-  return true;
+  fs.writeFileSync(filePath, after);
+  console.log(`${file} → ${version}`);
 }
 
-// [package] ... version = "x.y.z" — только первое вхождение, до [lib]
-update(cargoTomlPath, /^version = ".*"$/m, `version = "${version}"`);
+update("package-lock.json", (before) => {
+  const lock = JSON.parse(before);
+  if (lock.version === version && lock.packages[""].version === version) {
+    return before;
+  }
+  lock.version = version;
+  lock.packages[""].version = version;
+  return JSON.stringify(lock, null, 2) + "\n";
+});
 
-// В Cargo.lock правим запись именно нашего пакета
-update(
-  cargoLockPath,
-  /(\[\[package\]\]\nname = "Prisma"\nversion = )"[^"]*"/,
-  `$1"${version}"`,
-);
+function updateCargoVersion(file, pattern) {
+  update(file, (before) => {
+    if (!pattern.test(before)) {
+      throw new Error(`${file}: отсутствует версия пакета Prisma`);
+    }
+    return before.replace(pattern, `$1"${version}"`);
+  });
+}
+
+updateCargoVersion("src-tauri/Cargo.toml", /^(version = )"[^"\r\n]+"/m);
+updateCargoVersion("src-tauri/Cargo.lock", /(\[\[package\]\]\r?\nname = "Prisma"\r?\nversion = )"[^"\r\n]+"/);
 
 const tauriConf = JSON.parse(
   fs.readFileSync(path.join(root, "src-tauri", "tauri.conf.json"), "utf8"),
 );
 
 if (tauriConf.version !== "../package.json") {
-  console.warn(
-    'внимание: в tauri.conf.json поле "version" не указывает на ../package.json — версия бандла может разъехаться',
-  );
+  console.error('src-tauri/tauri.conf.json: поле "version" должно указывать на ../package.json');
+  process.exitCode = 1;
 }
 
-if (process.exitCode) {
-  console.error("запустите `npm run sync:version`, чтобы выровнять версии");
-} else {
+if (checkOnly && process.env.GITHUB_REF_TYPE === "tag" && process.env.GITHUB_REF_NAME !== `v${version}`) {
+  console.error(`Тег ${process.env.GITHUB_REF_NAME} не совпадает с версией приложения v${version}`);
+  process.exitCode = 1;
+}
+
+if (!process.exitCode) {
   console.log(checkOnly ? `версии совпадают: ${version}` : `версия синхронизирована: ${version}`);
 }
